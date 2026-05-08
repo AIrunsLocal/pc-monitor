@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PC Monitor</title>
+<style>
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --bg: #100e1a;
+  --bg2: #1a1726;
+  --border: #2a2540;
+  --t1: #f0eef5;
+  --t2: #9b94b0;
+  --t3: #55506a;
+  --cpu: #5ebbff;
+  --mem: #c89dff;
+  --gpu: #45d162;
+  --npu: #ff9470;
+  --warn: #f0b840;
+  --crit: #ff5252;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  color: var(--t1);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* ---- top bar ---- */
+.top {
+  display: flex; align-items: center;
+  padding: 10px 10px 6px;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--gpu);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+.title {
+  flex: 1;
+  font-size: 8px; font-weight: 700;
+  letter-spacing: 1.8px; text-transform: uppercase;
+  color: var(--t2);
+}
+.hide-btn {
+  -webkit-app-region: no-drag;
+  background: none; border: none; color: var(--t3);
+  font-size: 14px; cursor: pointer; padding: 0 2px;
+  line-height: 1; transition: color .2s;
+}
+.hide-btn:hover { color: var(--t1); }
+
+body { display: flex; flex-direction: column; }
+
+/* ---- health score ---- */
+.health {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  transition: background .15s;
+}
+.health:hover { background: var(--bg2); }
+.health-score {
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  min-width: 36px;
+  text-align: right;
+}
+.health-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.health-lbl {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+.health-bar {
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.health-fill {
+  height: 100%;
+  border-radius: 2px;
+  width: 0%;
+  transition: width 0.3s ease, background 0.5s ease;
+}
+
+/* ---- vertical stack ---- */
+.stack {
+  display: flex; flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.cell {
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  display: flex; align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.35);
+  position: relative;
+  transition: background .15s;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.cell:last-child { border-bottom: none; }
+.cell:hover { background: var(--bg2); }
+.cell.off { opacity: .22; }
+.cell.off .fill { stroke: var(--t3) !important; }
+
+/* ---- compact ring ---- */
+.ring { width: 44px; height: 44px; flex-shrink: 0; }
+.ring svg { width: 100%; height: 100%; }
+.bg-ring { fill: none; stroke: var(--border); stroke-width: 8; }
+.fill {
+  fill: none; stroke-width: 8; stroke-linecap: round;
+  stroke-dasharray: 263.9; stroke-dashoffset: 263.9;
+  transform: rotate(-90deg); transform-origin: 50% 50%;
+  transition: stroke .3s ease, filter .4s ease;
+}
+.val {
+  fill: var(--t1); font-size: 22px; font-weight: 700;
+  text-anchor: middle; dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- text column ---- */
+.info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lbl {
+  font-size: 9px; font-weight: 700;
+  letter-spacing: 1.4px; text-transform: uppercase;
+  color: var(--t2);
+}
+.sub {
+  font-size: 8px; color: var(--t3);
+  white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; min-height: 11px;
+}
+
+/* ---- sparkline ---- */
+.spark-wrap { flex-shrink: 0; width: 48px; display: flex; align-items: center; }
+.spark { width: 48px; height: 24px; }
+.sp-area { opacity: .12; }
+.sp-line { fill: none; stroke-width: 1.2; opacity: .65; }
+
+/* ---- glow ---- */
+.glow { filter: drop-shadow(0 0 5px var(--c)); }
+
+/* ---- tooltip ---- */
+.tip {
+  display: none; position: absolute; left: 60px; bottom: 100%;
+  background: #1e1a2e; border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; margin-bottom: 2px;
+  font-size: 9px; color: var(--t2); white-space: nowrap;
+  z-index: 10; pointer-events: none;
+}
+.cell:hover .tip { display: block; }
+
+/* ---- top processes popup ---- */
+.popup {
+  position: fixed;
+  top: 38px; left: 0; right: 0; bottom: 0;
+  background: rgba(16, 14, 26, 0.97);
+  z-index: 100;
+  padding: 10px 10px;
+  -webkit-app-region: no-drag;
+  overflow-y: auto;
+}
+.popup.hidden { display: none; }
+.popup-hdr { display: flex; align-items: center; margin-bottom: 6px; }
+.popup-title {
+  flex: 1; font-size: 9px; font-weight: 700;
+  letter-spacing: 1.2px; text-transform: uppercase; color: var(--t2);
+}
+.popup-close {
+  background: none; border: none; color: var(--t3);
+  font-size: 16px; cursor: pointer; padding: 0 4px;
+  line-height: 1; transition: color .2s;
+}
+.popup-close:hover { color: var(--t1); }
+.popup-row {
+  display: flex; align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.4);
+}
+.popup-row:last-child { border-bottom: none; }
+.popup-rank { width: 14px; font-size: 9px; color: var(--t3); font-weight: 700; flex-shrink: 0; }
+.popup-name {
+  flex: 1; font-size: 10px; color: var(--t1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.popup-pct {
+  font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums;
+  margin-left: 6px; flex-shrink: 0; width: 38px; text-align: right;
+}
+.popup-bar {
+  width: 36px; height: 3px; background: var(--border);
+  border-radius: 2px; margin-left: 6px; flex-shrink: 0; overflow: hidden;
+}
+.popup-bar-fill { height: 100%; border-radius: 2px; }
+.popup-empty {
+  font-size: 9px; color: var(--t3); font-style: italic;
+  padding: 12px 0; text-align: center;
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="dot"></div>
+  <span class="title">Monitor</span>
+  <button class="hide-btn" id="hideBtn" title="Hide (Ctrl+Shift+M)">&times;</button>
+</div>
+
+<div class="health">
+  <div class="health-score" id="health-val">&ndash;</div>
+  <div class="health-right">
+    <div class="health-lbl">Health</div>
+    <div class="health-bar">
+      <div class="health-fill" id="health-fill"></div>
+    </div>
+  </div>
+</div>
+
+<div class="stack">
+  <!-- CPU -->
+  <div class="cell" id="c-cpu">
+    <div class="tip" id="tip-cpu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-cpu" cx="50" cy="50" r="42" style="stroke:var(--cpu);--c:var(--cpu)"/>
+      <text class="val" id="v-cpu" x="50" y="50">&ndash;</text>
+    </svg></div>
+    <div class="info"><div class="lbl">CPU</div><div class="sub" id="d-cpu"></div></div>
+    <div class="spark-wrap"><svg class="spark" id="s-cpu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--cpu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--cpu)" points=""/>
+    </svg></div>
+  </div>
+
+  <!-- Memory -->
+  <div class="cell" id="c-mem">
+    <div class="tip" id="tip-mem"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-mem" cx="50" cy="50" r="42" style="stroke:var(--mem);--c:var(--mem)"/>
+      <text class="val" id="v-mem" x="50" y="50">&ndash;</text>
+    </svg></div>
+    <div class="info"><div class="lbl">MEM</div><div class="sub" id="d-mem"></div></div>
+    <div class="spark-wrap"><svg class="spark" id="s-mem" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--mem)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--mem)" points=""/>
+    </svg></div>
+  </div>
+
+  <!-- GPU -->
+  <div class="cell" id="c-gpu">
+    <div class="tip" id="tip-gpu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-gpu" cx="50" cy="50" r="42" style="stroke:var(--gpu);--c:var(--gpu)"/>
+      <text class="val" id="v-gpu" x="50" y="50">&ndash;</text>
+    </svg></div>
+    <div class="info"><div class="lbl">GPU</div><div class="sub" id="d-gpu"></div></div>
+    <div class="spark-wrap"><svg class="spark" id="s-gpu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--gpu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--gpu)" points=""/>
+    </svg></div>
+  </div>
+
+  <!-- NPU -->
+  <div class="cell" id="c-npu">
+    <div class="tip" id="tip-npu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-npu" cx="50" cy="50" r="42" style="stroke:var(--npu);--c:var(--npu)"/>
+      <text class="val" id="v-npu" x="50" y="50">&ndash;</text>
+    </svg></div>
+    <div class="info"><div class="lbl">NPU</div><div class="sub" id="d-npu"></div></div>
+    <div class="spark-wrap"><svg class="spark" id="s-npu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--npu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--npu)" points=""/>
+    </svg></div>
+  </div>
+</div>
+
+<div id="popup" class="popup hidden">
+  <div class="popup-hdr">
+    <span class="popup-title" id="popup-title"></span>
+    <button class="popup-close" id="popup-close">&times;</button>
+  </div>
+  <div id="popup-list"></div>
+</div>
+
+<script>
+/* ---- constants ---- */
+const CIRC = 2 * Math.PI * 42;
+const BASE = { cpu:'#58a6ff', mem:'#bc8cff', gpu:'#3fb950', npu:'#f78166' };
+const WARN = '#d29922', CRIT = '#f85149';
+const EMA_ALPHA = 0.55;
+
+/* ---- spring-physics interpolation ---- */
+const springs = {};
+function springTo(id, target) {
+  if (!springs[id]) springs[id] = { cur: 0, vel: 0, target: 0 };
+  springs[id].target = target;
+}
+function tickSprings() {
+  const dt = 1/60;
+  const stiffness = 14, damping = 5.5;
+  for (const id in springs) {
+    const s = springs[id];
+    const force = stiffness * (s.target - s.cur);
+    s.vel += (force - damping * s.vel) * dt;
+    s.cur += s.vel * dt;
+    if (Math.abs(s.target - s.cur) < 0.15 && Math.abs(s.vel) < 0.5) {
+      s.cur = s.target; s.vel = 0;
+    }
+    if (id === 'health') {
+      const hEl = document.getElementById('health-val');
+      const hFill = document.getElementById('health-fill');
+      if (hEl) {
+        const v = Math.round(s.cur);
+        const c = healthColor(v);
+        hEl.textContent = v;
+        hEl.style.color = c;
+        if (hFill) { hFill.style.width = v + '%'; hFill.style.background = c; }
+      }
+      continue;
+    }
+    document.getElementById('v-' + id).textContent = Math.round(s.cur) + '%';
+    document.getElementById('f-' + id).style.strokeDashoffset =
+      CIRC * (1 - Math.min(s.cur, 100) / 100);
+  }
+  requestAnimationFrame(tickSprings);
+}
+requestAnimationFrame(tickSprings);
+
+/* ---- EMA smoothing ---- */
+const ema = {};
+function smooth(id, raw) {
+  if (!(id in ema)) { ema[id] = raw; return raw; }
+  ema[id] = EMA_ALPHA * raw + (1 - EMA_ALPHA) * ema[id];
+  return ema[id];
+}
+
+/* ---- color interpolation ---- */
+function hexToRgb(h) { const v=parseInt(h.slice(1),16); return [(v>>16)&255,(v>>8)&255,v&255]; }
+function rgbToHex(r,g,b) { return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1); }
+function lerpColor(a,b,t) {
+  const ca=hexToRgb(a),cb=hexToRgb(b);
+  return rgbToHex(Math.round(ca[0]+(cb[0]-ca[0])*t),Math.round(ca[1]+(cb[1]-ca[1])*t),Math.round(ca[2]+(cb[2]-ca[2])*t));
+}
+const colorState = {};
+function smoothColor(id,hex) { if(!colorState[id])colorState[id]=hex; colorState[id]=lerpColor(colorState[id],hex,0.4); return colorState[id]; }
+function col(id,p) { return smoothColor(id, p>90?CRIT:p>75?WARN:BASE[id]); }
+
+/* ---- health color (smooth gradient) ---- */
+function healthColor(s) {
+  if (s >= 80) return lerpColor('#d29922', '#3fb950', Math.min((s-80)/20, 1));
+  if (s >= 60) return lerpColor('#f78166', '#d29922', (s-60)/20);
+  if (s >= 40) return lerpColor('#f85149', '#f78166', (s-40)/20);
+  return '#f85149';
+}
+
+/* ---- ring fill ---- */
+function setRing(id, rawPct) {
+  const p = Math.min(smooth(id, rawPct), 100);
+  const el = document.getElementById('f-' + id);
+  const c = col(id, p);
+  el.style.stroke = c;
+  if (p > 70) { el.classList.add('glow'); el.style.setProperty('--c', c); }
+  else el.classList.remove('glow');
+  springTo(id, p);
+}
+
+/* ---- sparkline with Catmull-Rom ---- */
+function catmullRom(pts, seg) {
+  if (pts.length < 3) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length-1; i++) {
+    const p0=pts[Math.max(i-1,0)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(i+2,pts.length-1)];
+    for (let t = 0; t < seg; t++) {
+      const f=t/seg, f2=f*f, f3=f2*f;
+      out.push([
+        0.5*((-p0[0]+3*p1[0]-3*p2[0]+p3[0])*f3+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*f2+(-p0[0]+p2[0])*f+2*p1[0]),
+        0.5*((-p0[1]+3*p1[1]-3*p2[1]+p3[1])*f3+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*f2+(-p0[1]+p2[1])*f+2*p1[1])
+      ]);
+    }
+  }
+  out.push(pts[pts.length-1]);
+  return out;
+}
+
+function spark(id, hist) {
+  if (!hist || hist.length < 2) return;
+  const line = document.querySelector('#s-'+id+' .sp-line');
+  const area = document.querySelector('#s-'+id+' .sp-area');
+  const W=100, H=20, n=hist.length, step=W/(n-1);
+  const raw = [];
+  for (let i=0;i<n;i++) raw.push([i*step, 1+(H-2)*(1-Math.min(hist[i],100)/100)]);
+  const sm = catmullRom(raw, 4);
+  let pts = sm.map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+  line.setAttribute('points', pts);
+  area.setAttribute('points', '0,'+H+' '+pts+' '+sm[sm.length-1][0].toFixed(1)+','+H);
+}
+
+/* ---- availability ---- */
+function setOff(id, msg) {
+  document.getElementById('c-'+id).classList.add('off');
+  document.getElementById('v-'+id).textContent = 'N/A';
+  document.getElementById('d-'+id).textContent = msg || 'not detected';
+}
+function setOn(id) { document.getElementById('c-'+id).classList.remove('off'); }
+function trunc(s, n) { return s.length > n ? s.slice(0,n-1)+'\u2026' : s; }
+
+/* ---- SSE stream ---- */
+let latestBreakdown = [];
+let latestThermals = [];
+function handleMetrics(d) {
+  setRing('cpu', d.cpu.percent);
+  document.getElementById('d-cpu').textContent = d.cpu.freq_ghz+' GHz \u00b7 '+d.cpu.cores+'T';
+  document.getElementById('tip-cpu').textContent = d.cpu.name || 'CPU';
+  spark('cpu', d.cpu.history);
+
+  setRing('mem', d.memory.percent);
+  document.getElementById('d-mem').textContent = d.memory.used_gb+' / '+d.memory.total_gb+' GB';
+  document.getElementById('tip-mem').textContent = d.memory.used_gb+' GB of '+d.memory.total_gb+' GB';
+  spark('mem', d.memory.history);
+
+  if (d.gpu.available) {
+    setOn('gpu'); setRing('gpu', d.gpu.percent);
+    document.getElementById('d-gpu').textContent = trunc(d.gpu.name, 16);
+    document.getElementById('tip-gpu').textContent = d.gpu.name;
+    spark('gpu', d.gpu.history);
+  } else setOff('gpu');
+
+  if (d.npu.available) {
+    setOn('npu'); setRing('npu', d.npu.percent);
+    document.getElementById('d-npu').textContent = trunc(d.npu.name, 16);
+    document.getElementById('tip-npu').textContent = d.npu.name;
+    spark('npu', d.npu.history);
+  } else setOff('npu');
+
+  if (d.health) {
+    springTo('health', d.health.score);
+    latestBreakdown = d.health.breakdown || [];
+    latestThermals = d.health.thermals || [];
+  }
+}
+
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = (ev) => { try { handleMetrics(JSON.parse(ev.data)); } catch(e) {} };
+  es.onerror = () => { es.close(); setTimeout(connectSSE, 1000); };
+}
+connectSSE();
+
+/* ---- top processes popup ---- */
+const popup = document.getElementById('popup');
+const popupTitle = document.getElementById('popup-title');
+const popupList = document.getElementById('popup-list');
+let popupOpen = null;
+
+const RES_MAP = { 'c-cpu':'cpu','c-mem':'memory','c-gpu':'gpu','c-npu':'npu' };
+const RES_LABEL = { cpu:'CPU', memory:'Memory', gpu:'GPU', npu:'NPU' };
+const RES_COLOR = { cpu:'#58a6ff', memory:'#bc8cff', gpu:'#3fb950', npu:'#f78166' };
+
+function closePopup() { popup.classList.add('hidden'); popupOpen = null; }
+
+document.querySelectorAll('.cell').forEach(cell => {
+  cell.addEventListener('click', async () => {
+    const res = RES_MAP[cell.id];
+    if (!res) return;
+    if (popupOpen === res) { closePopup(); return; }
+    popupTitle.textContent = 'Top \u2014 ' + RES_LABEL[res];
+    popupList.innerHTML = '<div class="popup-empty">Loading\u2026</div>';
+    popup.classList.remove('hidden');
+    popupOpen = res;
+    try {
+      const r = await fetch('/api/top/' + res);
+      const data = await r.json();
+      popupList.innerHTML = '';
+      if (!data.processes || !data.processes.length) {
+        popupList.innerHTML = '<div class="popup-empty">No active processes</div>'; return;
+      }
+      const color = RES_COLOR[res];
+      data.processes.forEach((p, i) => {
+        const row = document.createElement('div'); row.className = 'popup-row';
+        const rank = document.createElement('span'); rank.className='popup-rank'; rank.textContent=i+1;
+        const name = document.createElement('span'); name.className='popup-name'; name.textContent=p.name;
+        const pct = document.createElement('span'); pct.className='popup-pct'; pct.style.color=color;
+        pct.textContent = p.percent.toFixed(1)+'%';
+        const bar = document.createElement('div'); bar.className='popup-bar';
+        const fill = document.createElement('div'); fill.className='popup-bar-fill';
+        fill.style.width = Math.min(p.percent,100)+'%'; fill.style.background = color;
+        bar.appendChild(fill);
+        row.append(rank, name, pct, bar);
+        popupList.appendChild(row);
+      });
+    } catch(e) {
+      popupList.innerHTML = '<div class="popup-empty">Error loading</div>';
+    }
+  });
+});
+
+document.getElementById('popup-close').addEventListener('click', closePopup);
+
+/* ---- health breakdown popup ---- */
+document.querySelector('.health').addEventListener('click', async () => {
+  if (popupOpen === 'health') { closePopup(); return; }
+  popupTitle.textContent = 'Health \u2014 Breakdown';
+  popupList.innerHTML = '';
+  popupOpen = 'health';
+  popup.classList.remove('hidden');
+  if (!latestBreakdown.length) {
+    popupList.innerHTML = '<div class="popup-empty">Collecting data\u2026</div>';
+    return;
+  }
+  const sorted = latestBreakdown;
+  sorted.forEach(c => {
+    const row = document.createElement('div'); row.className = 'popup-row';
+    const dot = document.createElement('span'); dot.className = 'popup-rank';
+    dot.innerHTML = '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:'+c.color+'"></span>';
+    const name = document.createElement('span'); name.className = 'popup-name';
+    name.textContent = c.unit === '\u00b0C' ? c.label+' '+c.value.toFixed(0)+'\u00b0C' : c.label;
+    const ded = document.createElement('span'); ded.className = 'popup-pct';
+    ded.style.color = c.deduction > 15 ? '#f85149' : c.deduction > 8 ? '#d29922' : 'var(--t2)';
+    ded.textContent = '\u2212'+c.deduction.toFixed(1);
+    const bar = document.createElement('div'); bar.className = 'popup-bar';
+    const fill = document.createElement('div'); fill.className = 'popup-bar-fill';
+    fill.style.width = Math.min(c.deduction*3, 100)+'%'; fill.style.background = c.color;
+    bar.appendChild(fill);
+    row.append(dot, name, ded, bar);
+    popupList.appendChild(row);
+  });
+  /* top resource-consuming processes */
+  const hdr = document.createElement('div');
+  hdr.style.cssText = 'font-size:8px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--t2);padding:8px 0 3px;';
+  hdr.textContent = 'Top Offenders';
+  popupList.appendChild(hdr);
+  try {
+    const r = await fetch('/api/top/combined');
+    const data = await r.json();
+    if (!data.processes || !data.processes.length) {
+      const e = document.createElement('div'); e.className = 'popup-empty';
+      e.textContent = 'No active processes'; popupList.appendChild(e);
+    } else {
+      const accentColor = '#f0b840';
+      data.processes.forEach((p, i) => {
+        const row = document.createElement('div'); row.className = 'popup-row';
+        const rank = document.createElement('span'); rank.className = 'popup-rank'; rank.textContent = i+1;
+        const name = document.createElement('span'); name.className = 'popup-name'; name.textContent = p.name;
+        const pct = document.createElement('span'); pct.className = 'popup-pct'; pct.style.color = accentColor;
+        pct.textContent = p.percent.toFixed(1)+'%';
+        const bar = document.createElement('div'); bar.className = 'popup-bar';
+        const fill = document.createElement('div'); fill.className = 'popup-bar-fill';
+        fill.style.width = Math.min(p.percent*2, 100)+'%'; fill.style.background = accentColor;
+        bar.appendChild(fill);
+        row.append(rank, name, pct, bar);
+        popupList.appendChild(row);
+      });
+    }
+  } catch(e) {
+    const err = document.createElement('div'); err.className = 'popup-empty';
+    err.textContent = 'Error loading'; popupList.appendChild(err);
+  }
+});
+
+/* ---- hide button ---- */
+document.getElementById('hideBtn').addEventListener('click', () => {
+  fetch('/api/hide', { method: 'POST' });
+});
+</script>
+</body>
+</html>

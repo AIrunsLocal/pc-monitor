@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PC Monitor</title>
+<style>
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --bg: #0d1117;
+  --border: #30363d;
+  --t1: #e6edf3;
+  --t2: #8b949e;
+  --t3: #484f58;
+  --cpu: #58a6ff;
+  --mem: #bc8cff;
+  --gpu: #3fb950;
+  --npu: #f78166;
+  --warn: #d29922;
+  --crit: #f85149;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  color: var(--t1);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* ---- top bar ---- */
+.top {
+  display: flex; align-items: center;
+  padding: 8px 10px 0;
+  gap: 6px;
+}
+.dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--gpu);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+.title {
+  flex: 1;
+  font-size: 9px; font-weight: 700;
+  letter-spacing: 1.8px; text-transform: uppercase;
+  color: var(--t2);
+}
+.hide-btn {
+  -webkit-app-region: no-drag;
+  background: none; border: none; color: var(--t3);
+  font-size: 14px; cursor: pointer; padding: 0 2px;
+  line-height: 1; transition: color .2s;
+}
+.hide-btn:hover { color: var(--t1); }
+
+/* ---- 2×2 gauge grid ---- */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+  padding: 6px 10px 10px;
+  height: calc(100% - 28px);
+}
+
+.cell {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  position: relative;
+}
+.cell.off { opacity: .22; }
+.cell.off .fill { stroke: var(--t3) !important; }
+
+/* ---- ring gauge ---- */
+.ring { width: 72px; height: 72px; flex-shrink: 0; }
+.ring svg { width: 100%; height: 100%; }
+
+.bg-ring {
+  fill: none; stroke: var(--border); stroke-width: 7;
+}
+.fill {
+  fill: none; stroke-width: 7; stroke-linecap: round;
+  stroke-dasharray: 263.9;
+  stroke-dashoffset: 263.9;
+  transform: rotate(-90deg); transform-origin: 50% 50%;
+  transition: stroke .3s ease, filter .4s ease;
+}
+.val {
+  fill: var(--t1); font-size: 20px; font-weight: 700;
+  text-anchor: middle; dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- labels ---- */
+.lbl {
+  font-size: 9px; font-weight: 700;
+  letter-spacing: 1.4px; text-transform: uppercase;
+  color: var(--t2); margin-top: 2px;
+}
+.sub {
+  font-size: 8px; color: var(--t3);
+  white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 110px;
+  text-align: center; min-height: 11px;
+}
+
+/* ---- sparkline ---- */
+.spark { width: 64px; height: 16px; margin-top: 1px; }
+.sp-area { opacity: .1; transition: points .6s ease; }
+.sp-line { fill: none; stroke-width: 1.2; opacity: .65; transition: points .6s ease; }
+
+/* ---- glow on high usage ---- */
+.glow { filter: drop-shadow(0 0 5px var(--c)); }
+
+/* ---- tooltip on hover ---- */
+.tip {
+  display: none; position: absolute; bottom: 100%; left: 50%;
+  transform: translateX(-50%);
+  background: #1c2129; border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; margin-bottom: 4px;
+  font-size: 9px; color: var(--t2); white-space: nowrap;
+  z-index: 10; pointer-events: none;
+}
+.cell:hover .tip { display: block; }
+
+/* ---- top processes popup ---- */
+.cell { -webkit-app-region: no-drag; cursor: pointer; }
+.popup {
+  position: fixed;
+  top: 26px; left: 0; right: 0; bottom: 0;
+  background: rgba(13, 17, 23, 0.97);
+  z-index: 100;
+  padding: 10px 14px;
+  -webkit-app-region: no-drag;
+  overflow-y: auto;
+}
+.popup.hidden { display: none; }
+.popup-hdr {
+  display: flex; align-items: center; margin-bottom: 8px;
+}
+.popup-title {
+  flex: 1;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 1.2px; text-transform: uppercase;
+  color: var(--t2);
+}
+.popup-close {
+  background: none; border: none; color: var(--t3);
+  font-size: 16px; cursor: pointer; padding: 0 4px;
+  line-height: 1; transition: color .2s;
+}
+.popup-close:hover { color: var(--t1); }
+.popup-row {
+  display: flex; align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.4);
+}
+.popup-row:last-child { border-bottom: none; }
+.popup-rank {
+  width: 16px; font-size: 10px; color: var(--t3);
+  font-weight: 700; flex-shrink: 0;
+}
+.popup-name {
+  flex: 1; font-size: 11px; color: var(--t1);
+  overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; min-width: 0;
+}
+.popup-pct {
+  font-size: 11px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-left: 8px; flex-shrink: 0; width: 44px;
+  text-align: right;
+}
+.popup-bar {
+  width: 50px; height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  margin-left: 8px; flex-shrink: 0;
+  overflow: hidden;
+}
+.popup-bar-fill {
+  height: 100%; border-radius: 2px;
+}
+.popup-empty {
+  font-size: 10px; color: var(--t3);
+  font-style: italic; padding: 16px 0;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="dot"></div>
+  <span class="title">Monitor</span>
+  <button class="hide-btn" id="hideBtn" title="Hide (Win+M to restore)">×</button>
+</div>
+
+<div class="grid">
+  <!-- CPU -->
+  <div class="cell" id="c-cpu">
+    <div class="tip" id="tip-cpu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-cpu" cx="50" cy="50" r="42" style="stroke:var(--cpu);--c:var(--cpu)"/>
+      <text class="val" id="v-cpu" x="50" y="50">–</text>
+    </svg></div>
+    <div class="lbl">CPU</div>
+    <div class="sub" id="d-cpu"></div>
+    <svg class="spark" id="s-cpu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--cpu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--cpu)" points=""/>
+    </svg>
+  </div>
+
+  <!-- Memory -->
+  <div class="cell" id="c-mem">
+    <div class="tip" id="tip-mem"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-mem" cx="50" cy="50" r="42" style="stroke:var(--mem);--c:var(--mem)"/>
+      <text class="val" id="v-mem" x="50" y="50">–</text>
+    </svg></div>
+    <div class="lbl">MEM</div>
+    <div class="sub" id="d-mem"></div>
+    <svg class="spark" id="s-mem" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--mem)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--mem)" points=""/>
+    </svg>
+  </div>
+
+  <!-- GPU -->
+  <div class="cell" id="c-gpu">
+    <div class="tip" id="tip-gpu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-gpu" cx="50" cy="50" r="42" style="stroke:var(--gpu);--c:var(--gpu)"/>
+      <text class="val" id="v-gpu" x="50" y="50">–</text>
+    </svg></div>
+    <div class="lbl">GPU</div>
+    <div class="sub" id="d-gpu"></div>
+    <svg class="spark" id="s-gpu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--gpu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--gpu)" points=""/>
+    </svg>
+  </div>
+
+  <!-- NPU -->
+  <div class="cell" id="c-npu">
+    <div class="tip" id="tip-npu"></div>
+    <div class="ring"><svg viewBox="0 0 100 100">
+      <circle class="bg-ring" cx="50" cy="50" r="42"/>
+      <circle class="fill" id="f-npu" cx="50" cy="50" r="42" style="stroke:var(--npu);--c:var(--npu)"/>
+      <text class="val" id="v-npu" x="50" y="50">–</text>
+    </svg></div>
+    <div class="lbl">NPU</div>
+    <div class="sub" id="d-npu"></div>
+    <svg class="spark" id="s-npu" viewBox="0 0 100 20" preserveAspectRatio="none">
+      <polygon class="sp-area" style="fill:var(--npu)" points="0,20 100,20"/>
+      <polyline class="sp-line" style="stroke:var(--npu)" points=""/>
+    </svg>
+  </div>
+</div>
+
+<div id="popup" class="popup hidden">
+  <div class="popup-hdr">
+    <span class="popup-title" id="popup-title"></span>
+    <button class="popup-close" id="popup-close">×</button>
+  </div>
+  <div id="popup-list"></div>
+</div>
+
+<script>
+/* ---- constants ---- */
+const CIRC = 2 * Math.PI * 42;          // 263.9
+const BASE = { cpu:'#58a6ff', mem:'#bc8cff', gpu:'#3fb950', npu:'#f78166' };
+const WARN = '#d29922', CRIT = '#f85149';
+const EMA_ALPHA = 0.55;  // smoothing factor: higher = more responsive
+
+/* ---- spring-physics interpolation for ring + number ---- */
+const springs = {};
+function springTo(id, target) {
+  if (!springs[id]) springs[id] = { cur: 0, vel: 0, target: 0 };
+  springs[id].target = target;
+}
+function tickSprings(ts) {
+  const dt = 1/60;  // ~16ms frame
+  const stiffness = 14;  // spring constant — higher = snappier
+  const damping = 5.5;   // damping ratio
+  for (const id in springs) {
+    const s = springs[id];
+    const force = stiffness * (s.target - s.cur);
+    const drag = -damping * s.vel;
+    s.vel += (force + drag) * dt;
+    s.cur += s.vel * dt;
+    // snap when close and slow
+    if (Math.abs(s.target - s.cur) < 0.15 && Math.abs(s.vel) < 0.5) {
+      s.cur = s.target; s.vel = 0;
+    }
+    // update number display
+    document.getElementById('v-' + id).textContent = Math.round(s.cur) + '%';
+    // update ring arc smoothly
+    const el = document.getElementById('f-' + id);
+    el.style.strokeDashoffset = CIRC * (1 - Math.min(s.cur, 100) / 100);
+  }
+  requestAnimationFrame(tickSprings);
+}
+requestAnimationFrame(tickSprings);
+
+/* ---- EMA smoothing on raw server values ---- */
+const ema = {};
+function smooth(id, raw) {
+  if (!(id in ema)) { ema[id] = raw; return raw; }
+  ema[id] = EMA_ALPHA * raw + (1 - EMA_ALPHA) * ema[id];
+  return ema[id];
+}
+
+/* ---- color interpolation ---- */
+function hexToRgb(h) {
+  const v = parseInt(h.slice(1), 16);
+  return [(v>>16)&255, (v>>8)&255, v&255];
+}
+function rgbToHex(r,g,b) {
+  return '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+function lerpColor(a, b, t) {
+  const ca = hexToRgb(a), cb = hexToRgb(b);
+  return rgbToHex(
+    Math.round(ca[0]+(cb[0]-ca[0])*t),
+    Math.round(ca[1]+(cb[1]-ca[1])*t),
+    Math.round(ca[2]+(cb[2]-ca[2])*t)
+  );
+}
+const colorState = {};
+function smoothColor(id, targetHex) {
+  if (!colorState[id]) colorState[id] = targetHex;
+  colorState[id] = lerpColor(colorState[id], targetHex, 0.4);
+  return colorState[id];
+}
+function col(id, p) {
+  let raw;
+  if (p > 90) raw = CRIT;
+  else if (p > 75) raw = WARN;
+  else raw = BASE[id];
+  return smoothColor(id, raw);
+}
+
+/* ---- ring fill (uses spring for arc, smooth color) ---- */
+function setRing(id, rawPct) {
+  const p = Math.min(smooth(id, rawPct), 100);
+  const el = document.getElementById('f-' + id);
+  const c = col(id, p);
+  el.style.stroke = c;
+  // glow when high
+  if (p > 70) {
+    el.classList.add('glow');
+    el.style.setProperty('--c', c);
+  } else {
+    el.classList.remove('glow');
+  }
+  springTo(id, p);  // drives arc + number via spring physics
+}
+
+/* ---- sparkline with Catmull-Rom smoothing ---- */
+function catmullRom(pts, segments) {
+  // pts = array of [x,y], returns smoothed [x,y] array
+  if (pts.length < 3) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(i-1, 0)];
+    const p1 = pts[i];
+    const p2 = pts[i+1];
+    const p3 = pts[Math.min(i+2, pts.length-1)];
+    for (let t = 0; t < segments; t++) {
+      const f = t / segments;
+      const f2 = f*f, f3 = f2*f;
+      const x = 0.5*((-p0[0]+3*p1[0]-3*p2[0]+p3[0])*f3
+               +(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*f2
+               +(-p0[0]+p2[0])*f+2*p1[0]);
+      const y = 0.5*((-p0[1]+3*p1[1]-3*p2[1]+p3[1])*f3
+               +(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*f2
+               +(-p0[1]+p2[1])*f+2*p1[1]);
+      out.push([x, y]);
+    }
+  }
+  out.push(pts[pts.length-1]);
+  return out;
+}
+
+function spark(id, hist) {
+  if (!hist || hist.length < 2) return;
+  const line = document.querySelector('#s-' + id + ' .sp-line');
+  const area = document.querySelector('#s-' + id + ' .sp-area');
+  const W = 100, H = 20, n = hist.length, step = W / (n - 1);
+  // raw data points
+  const raw = [];
+  for (let i = 0; i < n; i++) {
+    raw.push([i * step, 1 + (H-2) * (1 - Math.min(hist[i], 100) / 100)]);
+  }
+  // smooth with Catmull-Rom spline
+  const smooth = catmullRom(raw, 4);
+  let pts = '';
+  for (const p of smooth) {
+    pts += p[0].toFixed(1) + ',' + p[1].toFixed(1) + ' ';
+  }
+  pts = pts.trim();
+  line.setAttribute('points', pts);
+  const lastX = smooth[smooth.length-1][0].toFixed(1);
+  area.setAttribute('points', '0,' + H + ' ' + pts + ' ' + lastX + ',' + H);
+}
+
+/* ---- availability ---- */
+function setOff(id, msg) {
+  document.getElementById('c-' + id).classList.add('off');
+  document.getElementById('v-' + id).textContent = 'N/A';
+  document.getElementById('d-' + id).textContent = msg || 'not detected';
+}
+function setOn(id) {
+  document.getElementById('c-' + id).classList.remove('off');
+}
+
+function trunc(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+/* ---- SSE stream ---- */
+function handleMetrics(d) {
+    // CPU
+    setRing('cpu', d.cpu.percent);
+    document.getElementById('d-cpu').textContent =
+      d.cpu.freq_ghz + ' GHz · ' + d.cpu.cores + 'T';
+    document.getElementById('tip-cpu').textContent = d.cpu.name || 'CPU';
+    spark('cpu', d.cpu.history);
+
+    // Memory
+    setRing('mem', d.memory.percent);
+    document.getElementById('d-mem').textContent =
+      d.memory.used_gb + ' / ' + d.memory.total_gb + ' GB';
+    document.getElementById('tip-mem').textContent =
+      d.memory.used_gb + ' GB of ' + d.memory.total_gb + ' GB';
+    spark('mem', d.memory.history);
+
+    // GPU
+    if (d.gpu.available) {
+      setOn('gpu');
+      setRing('gpu', d.gpu.percent);
+      document.getElementById('d-gpu').textContent = trunc(d.gpu.name, 18);
+      document.getElementById('tip-gpu').textContent = d.gpu.name;
+      spark('gpu', d.gpu.history);
+    } else { setOff('gpu'); }
+
+    // NPU
+    if (d.npu.available) {
+      setOn('npu');
+      setRing('npu', d.npu.percent);
+      document.getElementById('d-npu').textContent = trunc(d.npu.name, 18);
+      document.getElementById('tip-npu').textContent = d.npu.name;
+      spark('npu', d.npu.history);
+    } else { setOff('npu'); }
+}
+
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = (ev) => {
+    try { handleMetrics(JSON.parse(ev.data)); }
+    catch (e) { /* skip bad frame */ }
+  };
+  es.onerror = () => {
+    es.close();
+    setTimeout(connectSSE, 1000);  // reconnect after 1s
+  };
+}
+connectSSE();
+
+/* ---- top processes popup ---- */
+const popup = document.getElementById('popup');
+const popupTitle = document.getElementById('popup-title');
+const popupList = document.getElementById('popup-list');
+const popupCloseBtn = document.getElementById('popup-close');
+let popupOpen = null;
+
+const RES_MAP = { 'c-cpu':'cpu', 'c-mem':'memory', 'c-gpu':'gpu', 'c-npu':'npu' };
+const RES_LABEL = { cpu:'CPU', memory:'Memory', gpu:'GPU', npu:'NPU' };
+const RES_COLOR = { cpu:'#58a6ff', memory:'#bc8cff', gpu:'#3fb950', npu:'#f78166' };
+
+function closePopup() { popup.classList.add('hidden'); popupOpen = null; }
+
+document.querySelectorAll('.cell').forEach(cell => {
+  cell.addEventListener('click', async () => {
+    const res = RES_MAP[cell.id];
+    if (!res) return;
+    if (popupOpen === res) { closePopup(); return; }
+
+    popupTitle.textContent = 'Top Processes \u2014 ' + RES_LABEL[res];
+    popupList.innerHTML = '';
+    const ld = document.createElement('div');
+    ld.className = 'popup-empty'; ld.textContent = 'Loading\u2026';
+    popupList.appendChild(ld);
+    popup.classList.remove('hidden');
+    popupOpen = res;
+
+    try {
+      const r = await fetch('/api/top/' + res);
+      const data = await r.json();
+      popupList.innerHTML = '';
+      if (!data.processes || !data.processes.length) {
+        const em = document.createElement('div');
+        em.className = 'popup-empty'; em.textContent = 'No active processes';
+        popupList.appendChild(em); return;
+      }
+      const color = RES_COLOR[res];
+      data.processes.forEach((p, i) => {
+        const row = document.createElement('div');
+        row.className = 'popup-row';
+        const rank = document.createElement('span');
+        rank.className = 'popup-rank'; rank.textContent = i + 1;
+        const name = document.createElement('span');
+        name.className = 'popup-name'; name.textContent = p.name;
+        const pct = document.createElement('span');
+        pct.className = 'popup-pct'; pct.style.color = color;
+        pct.textContent = p.percent.toFixed(1) + '%';
+        const bar = document.createElement('div');
+        bar.className = 'popup-bar';
+        const fill = document.createElement('div');
+        fill.className = 'popup-bar-fill';
+        fill.style.width = Math.min(p.percent, 100) + '%';
+        fill.style.background = color;
+        bar.appendChild(fill);
+        row.append(rank, name, pct, bar);
+        popupList.appendChild(row);
+      });
+    } catch(e) {
+      popupList.innerHTML = '';
+      const er = document.createElement('div');
+      er.className = 'popup-empty'; er.textContent = 'Error loading';
+      popupList.appendChild(er);
+    }
+  });
+});
+
+popupCloseBtn.addEventListener('click', closePopup);
+
+/* ---- hide button ---- */
+document.getElementById('hideBtn').addEventListener('click', () => {
+  fetch('/api/hide', { method: 'POST' });
+});
+</script>
+</body>
+</html>

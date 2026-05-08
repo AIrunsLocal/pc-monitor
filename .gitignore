@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+venv/
+.venv/
+
+# PyInstaller build artifacts
+build/
+dist/
+_internal/
+PCMonitor.exe
+*.spec.bak
